@@ -1,0 +1,2 @@
+model,test_n,accuracy,precision_macro,recall_macro,f1_macro,f1_weighted,precision_stroke_class,recall_stroke_class,f1_stroke_class,roc_auc
+"Random Forest (n_estimators=100, class_weight=balanced)",2367,0.9662,0.9665,0.9662,0.9662,0.9662,0.9784,0.9537,0.9659,0.993
