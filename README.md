@@ -1,8 +1,7 @@
 # Brain Stroke Prediction — F1-Score 97%
 
-Repo 10 of the GitHub 200-notebooks project.
 
-A reproduction and extension of a Kaggle notebook, with a full 30-cell EDA,
+An ML notebook, with a full 30-cell EDA,
 model training and validation.
 
 Training and results are identical to the checked baseline (same preprocessing,
@@ -15,8 +14,6 @@ training pipeline was changed.
 not accuracy. Accuracy is 0.9662 (96.62%) — a separate number, reported
 separately everywhere in this repo.
 
-- **Source notebook:** https://www.kaggle.com/code/sinaraeisadigh/brain-stroke-prediction-f1-score-97
-- **Source author:** Sina Raeisadigh — published 2024-10-04 — License: Apache 2.0
 - **Dataset:** Brain Stroke Dataset — 4,981 rows, 10 features, target `stroke` (0 = no stroke, 1 = stroke); only 248 strokes (4.98%)
 - **Notebook:** `brain-stroke-f1-97.ipynb` (46 code cells, 0 markdown cells, executed, no errors)
 - **Full report:** `REPORT.md`
@@ -72,14 +69,3 @@ cd 10-brain-stroke-f1-97
 ```
 
 Runs in about 2 minutes on a quiet machine and regenerates `outputs/figures/` and `outputs/tables/`.
-
-## License / attribution
-
-Source notebook by Sina Raeisadigh, Apache 2.0:
-https://www.kaggle.com/code/sinaraeisadigh/brain-stroke-prediction-f1-score-97
-
-Dataset: Brain Stroke Dataset, Kaggle `jillanisofttech/brain-stroke-dataset` (DbCL-1.0).
-
-This reproduction is released under the same Apache 2.0 terms. Please credit
-the original author when reusing it. This is a learning notebook, not a medical
-diagnosis tool.

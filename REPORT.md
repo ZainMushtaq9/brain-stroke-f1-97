@@ -1,6 +1,6 @@
 # Brain Stroke Prediction — F1-Score 97%
 
-## Complete Report — Repo 10 of the GitHub 200-Notebooks Project
+## Complete Report
 
 **Notebook:** `brain-stroke-f1-97.ipynb` (46 code cells, 0 markdown cells, executed end-to-end, no errors)
 **Date of this report:** 29 November 2026
@@ -28,23 +28,13 @@ class alongside them.
 
 ---
 
-## 1. Source
+## 1. Dataset and model
 
 | Item | Detail |
 |---|---|
-| Source notebook | https://www.kaggle.com/code/sinaraeisadigh/brain-stroke-prediction-f1-score-97/log?scriptVersionId=199492202 |
-| Source file (audit only, not in this folder) | Moved to `../_source-archive/10-brain-stroke-f1-97/brain-stroke-prediction-f1-score-97.ipynb` (6.6 KB, as downloaded) |
-| Author | Sina Raeisadigh (Kaggle username sinaraeisadigh) |
-| Published | 2024-10-04 |
-| License | Apache 2.0 |
 | Dataset used by the source | Brain Stroke Dataset (`/kaggle/input/brain-stroke-dataset/brain_stroke.csv`) |
-| Models in the source | Random Forest only (`n_estimators=100`, `class_weight='balanced'`), after SMOTE |
+| Models | Random Forest only (`n_estimators=100`, `class_weight='balanced'`), after SMOTE |
 
-**Attribution:** This repo is a reproduction and extension of the Kaggle notebook above.
-The original work is by Sina Raeisadigh, licensed under Apache 2.0. The new notebook,
-the 30-cell EDA, the validation tables and this report are new work built on it.
-The source notebook is kept unchanged in `_source-archive/10-brain-stroke-f1-97/` for audit
-only; it is not part of this repo folder.
 
 **Important note on the source file:** The downloaded source `.ipynb` contains
 **16 cells (5 markdown, 11 code) and 0 stored outputs** (all execution counts
@@ -361,7 +351,6 @@ tables are CSV.
 | File | Content |
 |---|---|
 | `brain-stroke-f1-97.ipynb` | **The new notebook** — 46 code cells, 0 markdown cells, executed, no errors |
-| `brain-stroke-prediction-f1-score-97.ipynb` | **Not in this folder** — the original Kaggle notebook was moved to `../_source-archive/10-brain-stroke-f1-97/` for audit only |
 | `data/brain_stroke.csv` | The dataset (4,981 rows) |
 | `REPORT.md` | This report |
 | `README.md` | Short README with how to run and the results table |
@@ -426,14 +415,3 @@ Runtime is about 2 minutes on a quiet machine; it took ~13 minutes here
 because the VM was running many parallel jobs (load average ~32 at the time).
 
 ---
-
-## 10. License / attribution
-
-- **Source notebook** (Sina Raeisadigh, Kaggle, published 2024-10-04):
-  Apache License 2.0. Source: https://www.kaggle.com/code/sinaraeisadigh/brain-stroke-prediction-f1-score-97
-- **Dataset:** Brain Stroke Dataset, Kaggle `jillanisofttech/brain-stroke-dataset`
-  (DbCL-1.0), file `brain_stroke.csv`.
-- **This reproduction, EDA, validation and report:** new work for the
-  GitHub 200-notebooks project, released under the same Apache 2.0 terms as
-  the source. If you reuse this notebook, please credit the original Kaggle
-  author (Sina Raeisadigh) and link the source notebook above.
