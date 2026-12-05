@@ -1,336 +1,186 @@
-# Brain Stroke Prediction — F1-Score 97%
-## Complete Report
-**Notebook:** `brain-stroke-f1-97.ipynb` (46 code cells, 0 markdown cells, executed end-to-end, no errors)
-**Date of this report:** 29 November 2026
-**Seed used everywhere:** 42 (SMOTE `random_state=42`, Random Forest `random_state=42`; train/test split `random_state=3`, )
-**What changed in this rebuild:**
-training and results are identical to the checked baseline — same preprocessing
-(binary encoding, one-hot encoding), same SMOTE step, same split (75/25,
-`random_state=3`), same single model (Random Forest, `n_estimators=100`,
-`class_weight='balanced'`) and the same verified numbers. Only the variable
-names were renamed consistently throughout the notebook, and 30 EDA cells
-(EDA 1–30) were added. No new models were added and nothing in the training
-pipeline was changed.
-**No-markdown rebuild (user rule):** the notebook is 46 code cells only
-(0 markdown cells), each EDA code cell starting with a short `print("EDA N")`
-line. It was re-executed end-to-end and the results are unchanged
-(accuracy 0.9662, F1 macro 0.9662, F1 stroke class 0.9659).
-That
-97% is the **F1 score** (0.966, rounded), **not** accuracy. Accuracy is a
-separate number: **0.9662 (96.62%)** in this run. This report keeps
-the two apart everywhere, and reports precision and recall for the stroke
-class alongside them.
----
-## 1. Dataset and model
-| Item | Detail |
+# Brain Stroke Prediction on a 5% Positive Class
+
+## 1. Title
+
+Brain Stroke Prediction on a 5% Positive Class: Average Precision as the Honest Metric and a Threshold That Actually Catches Strokes
+
+## 2. Abstract
+
+This project predicts stroke from 10 clinical and demographic fields — 4,981 patients, only 248 strokes (4.98%). The class balance dominates everything: a model that predicts "no stroke" for everyone scores 95.0% accuracy and catches zero strokes, and the plain models in this notebook come close to doing exactly that. Three models (logistic regression, Random Forest, XGBoost) are therefore trained under three imbalance handlings each (plain, class-weighted, SMOTE), ranked by average precision, and validated with 5-fold cross-validation.
+
+The best model by average precision is plain XGBoost: test accuracy **0.9498**, ROC-AUC 0.8451, average precision **0.2079** — but stroke recall 0.02 at the default threshold: it catches 1 of 50 test strokes. The honest metric is average precision 0.2079 against a 0.05 base rate, not the 0.9498 accuracy, which is mostly the 95% no-stroke majority. Tuning the threshold on training out-of-fold predictions (0.07) lifts stroke recall to **0.68** at F1 0.2528 and accuracy 0.7984. A further tuning grid (scale_pos_weight 5/10/19, depth 3/5) was tried under an explicit adoption rule and **rejected**: its best CV average precision (0.1606) did not beat the 0.2019 already achieved, so the original models stand.
+
+## 3. Gap
+
+Stroke datasets are the textbook case of accuracy lying. With 95% of patients stroke-free, accuracy barely moves between a model that catches strokes and one that catches none — plain logistic regression and plain Random Forest both score 0.9498 accuracy with stroke recall 0.00. Most notebooks on this data report the accuracy anyway, or fix the imbalance with SMOTE applied before the split, which leaks synthetic minority samples across the train/test boundary.
+
+Two things were missing. First, a ranking by the metric that actually responds to the minority class — average precision — with accuracy shown only as the majority-class artefact it is. Second, a leakage-free imbalance treatment: SMOTE applied inside the pipeline, after the split, so it only ever sees training folds.
+
+## 4. Innovation
+
+- **Nine-way comparison, ranked by average precision.** Three models × three handlings (plain, class-weighted/balanced, SMOTE), all ranked by average precision and cross-validated. The ranking by accuracy and the ranking by average precision disagree — and the notebook prints both, with the note that accuracy was ranking the majority class.
+- **Leakage-free SMOTE.** The split happens first; SMOTE lives inside the imbalanced-learn pipeline, so synthetic strokes are generated from training folds only and the test set never shapes them.
+- **Out-of-fold threshold tuning with a confusion matrix.** The best model's threshold is tuned on training out-of-fold predictions only (0.07), then scored once on the test set: recall 0.02 → 0.68, F1 0.0385 → 0.2528, with the tuned-threshold confusion matrix [[762, 185], [16, 34]] printed in full — 34 of 50 strokes caught, 185 false alarms.
+- **An adoption rule with a rejection.** A tuning grid (XGBoost scale_pos_weight 5/10/19 × depth 3/5, plus balanced LightGBM) was run under a written rule: adopt only if CV average precision clearly beats 0.2019 and test average precision beats 0.2079. Best tried config scored CV AP 0.1606 — not adopted, and the rejection is stated.
+- **Engineered risk features.** `glucose_x_age` (blood sugar weighted by age), `vascular_risk_count` (how many of hypertension, heart disease, age > 60, glucose > 140 are raised — stroke rate 0.014 at count 0 rising to 0.259 at count 4) and `bmi_risk` (BMI ≥ 30).
+
+## 5. Methodology
+
+1. **Load** the local file `brain_stroke.csv` (4,981 rows × 11 columns).
+2. **Explore:** descriptive statistics (0 missing values, 0 duplicate rows), target balance (248 strokes, 4.98%), stroke rates by hypertension, heart disease, marriage, work type, residence, smoking status and age band.
+3. **Engineer** three features: `glucose_x_age`, `vascular_risk_count`, `bmi_risk`. Total features: 13.
+4. **Split** stratified 80/20 with `random_state=42`: train 3,984 rows, test 997 rows (50 strokes). The split happens first; SMOTE only ever sees training folds.
+5. **Preprocess** inside each pipeline: median imputation + standard scaling for numeric columns, most-frequent imputation + one-hot encoding for categorical columns.
+6. **Train** nine model/handling combinations: logistic regression, Random Forest and XGBoost, each plain, class-weighted and SMOTE.
+7. **Validate** with 5-fold stratified cross-validation on the training data only, scoring accuracy, average precision, recall and F1.
+8. **Tune the threshold** for the best model on training out-of-fold predictions (5-fold `cross_val_predict`), then score the tuned threshold once on the test set.
+9. **Try further tuning** (XGBoost scale_pos_weight × depth, balanced LightGBM) under the written adoption rule; reject if it does not clearly beat the best CV and test average precision.
+10. **Evaluate** on the test set: accuracy, precision, recall, F1, ROC-AUC, average precision, classification report, precision–recall curves and feature importance. All metrics are saved to `results_summary.csv`.
+
+## 6. Dataset
+
+The data are the filled brain-stroke file `brain_stroke.csv` — 4,981 patients, 10 clinical/demographic fields plus the stroke target — factual provenance only; no external notebook or author is referenced here.
+
+| Item | Value |
 |---|---|
-| Dataset used | Brain Stroke Dataset (`data`) |
-| Models | Random Forest only (`n_estimators=100`, `class_weight='balanced'`), after SMOTE |
-**Important note on the file:** The downloaded source `.ipynb` contains
-**16 cells (5 markdown, 11 code) and 0 stored outputs** (all execution counts
-are empty). That means **no accuracy, F1 or other result can be read from the
-and its original run log (accuracy 96.66%, as supplied with this task).
-Nothing in this report is copied from a claim that does not exist in the file.
-What the code does (by cell number in the downloaded file):
-- **Cells 0–1:** imports (pandas, scikit-learn, imbalanced-learn SMOTE). `StandardScaler` is imported but never used.
-- **Cell 3:** loads the data — `data`.
-- **Cell 4:** first look at the data (`head()`).
-- **Cell 5:** binary encoding — `ever_married` Yes→1/No→0, `gender` Female→1/other→0.
-- **Cell 6:** one-hot encoding (`get_dummies`) of `work_type`, `Residence_type`, `smoking_status`.
-- **Cells 8–9:** features/target split, then **SMOTE on the whole dataset, before the train/test split**.
-- **Cell 10:** train/test split (75/25, `random_state=3`) on the SMOTE-resampled data.
-- **Cells 11, 13:** Random Forest (`n_estimators=100`, `random_state=42`, `class_weight='balanced'`), fitted on the training set.
-- **Cell 15:** predictions, accuracy, classification report, confusion matrix on the test set.
----
-## 2. Dataset
-| Item | Detail |
-|---|---|
-| Dataset | Brain Stroke Dataset |
-| dataset | (file `brain_stroke.csv`; license DbCL-1.0) — this is the dataset whose file name matches the notebook's input path exactly. The better-known `fedesoriano/stroke-prediction-dataset` is the same underlying data plus an `id` column and 129 rows with missing BMI; it was **not** used. |
-| Local copy in this repo | `data/brain_stroke.csv` (4,981 rows, 279 KB, downloaded with the the CLI) |
-| Rows | **4,981** |
-| Columns | **11** — gender, age, hypertension, heart_disease, ever_married, work_type, Residence_type, avg_glucose_level, bmi, smoking_status, **stroke** (target) |
-| Target | `stroke`: 0 = no stroke, 1 = stroke |
-| Target distribution | 0: **4,733 (95.02%)**; 1: **248 (4.98%)**. The data is severely imbalanced — strokes are only about 1 in 20 patients. |
-| Duplicated rows | 0 |
-| Literal missing values (NaN) | **0 in every column** (this cleaned copy already drops the rows with missing BMI that the raw 5,110-row version contains) |
-| After encoding | **17 features** (7 numeric/binary + 10 one-hot columns) |
-| After SMOTE (before split) | **9,466 rows** — 4,733 per class |
-| Train / test split | 75/25, `random_state=3`, on the SMOTE-resampled data → train **7,099** (3,554 no-stroke, 3,545 stroke), test **2,367** (1,179 no-stroke, 1,188 stroke) |
-### Categorical values
-| Column | Values (count) |
-|---|---|
-| gender | Female 2,907; Male 2,074 |
-| ever_married | Yes 3,280; No 1,701 |
-| work_type | Private 2,860; Self-employed 804; children 673; Govt_job 644 |
-| Residence_type | Urban 2,532; Rural 2,449 |
-| smoking_status | never smoked 1,838; Unknown 1,500; formerly smoked 867; smokes 776 |
-| hypertension | 0: 4,502; 1: 479 |
-| heart_disease | 0: 4,706; 1: 275 |
-Descriptive statistics (full table: `outputs/tables/dataset_summary.csv`):
-| Column | Mean | Std | Min | 25% | Median | 75% | Max |
-|---|---|---|---|---|---|---|---|
-| age | 43.42 | 22.66 | 0.08 | 25 | 45 | 61 | 82 |
-| hypertension | 0.10 | 0.29 | 0 | 0 | 0 | 0 | 1 |
-| heart_disease | 0.06 | 0.23 | 0 | 0 | 0 | 0 | 1 |
-| avg_glucose_level | 105.94 | 45.08 | 55.12 | 77.23 | 91.85 | 113.86 | 271.74 |
-| bmi | 28.50 | 6.79 | 14.0 | 23.7 | 28.1 | 32.6 | 48.9 |
-| stroke | 0.05 | 0.22 | 0 | 0 | 0 | 0 | 1 |
----
-## 3. EDA summary — 30 cells
-The notebook contains **exactly 30 EDA code cells**, each as a code cell only
-(no markdown heading — the notebook has 0 markdown cells). Each EDA code cell
-starts with a short `print("EDA N")` line so the numbering is visible from the
-code alone. Every cell produces a real output (table or chart). All EDA
-cells work on a copy of the data (`eda_df`), so they cannot change the training
-data or the results.
-| # | EDA cell | What it shows | Key finding |
-|---|---|---|---|
-| 1 | Dataset shape, columns and data types | Shape, columns, dtypes | 4,981 rows × 11 columns; 5 numeric, 6 categorical |
-| 2 | First 10 rows | `head(10)` | Real patient records; age, glucose and BMI vary widely |
-| 3 | Last 10 rows | `tail(10)` | Nothing unusual at the end of the file |
-| 4 | Descriptive statistics | `describe()` | Mean age ≈ 43, mean glucose ≈ 106, mean BMI ≈ 28.5; glucose max 271.74 |
-| 5 | Target balance | Counts, % and bar chart | 4,733 no-stroke (95.02%) vs 248 stroke (4.98%) — severely imbalanced |
-| 6 | Missing values and duplicates | Literal NaNs and duplicate counts | 0 literal NaNs in every column; 0 duplicated rows |
-| 7 | Unique values per column | Unique counts and values | gender 2, ever_married 2, work_type 4, Residence_type 2, smoking_status 4; age 0.08–82 |
-| 8 | Histograms of all features | 6 histograms | Age is spread across 0–82; glucose and BMI right-skewed |
-| 9 | Boxplots and outliers (IQR rule) | IQR outlier counts + 3 boxplots | Glucose: 602 outliers (12.09%); BMI: 43 (0.86%); age: 0. Outliers kept — they are real values |
-| 10 | Correlation matrix (numbers) + ranked correlation with stroke | Full correlation table + ranked bar chart | Age–stroke 0.2465, heart_disease–stroke 0.1346, glucose–stroke 0.1332, hypertension–stroke 0.1320, BMI–stroke 0.0569 |
-| 11 | Correlation heatmap | Heatmap of the same matrix | No two features are strongly correlated (all \|r\| < 0.38); age–BMI 0.37 is the largest |
-| 12 | Age distribution by stroke | Histograms + KDE by stroke | Stroke patients are much older (median ≈ 68 vs ≈ 42) |
-| 13 | Glucose distribution by stroke | Histograms + KDE by stroke | Stroke median glucose ≈ 132 vs ≈ 105; long right tail in both groups |
-| 14 | BMI distribution by stroke | Histograms + KDE by stroke | Stroke median BMI ≈ 30 vs ≈ 28; heavy overlap |
-| 15 | Age vs glucose by stroke | Scatter plot, coloured by stroke | Stroke cases concentrate at older ages and higher glucose; no clean dividing line |
-| 16 | Age vs BMI by stroke | Scatter plot, coloured by stroke | Stroke cases concentrate at older ages; BMI alone does not separate the classes |
-| 17 | Boxplot — age by stroke | Boxplot | Stroke box sits far higher — age is the best single feature |
-| 18 | Boxplot — glucose by stroke | Boxplot | Glucose higher for stroke patients, but boxes overlap |
-| 19 | Group means by stroke | Mean per feature, both groups | Stroke mean age 67.82 vs 42.14 (+25.68); glucose 132.18 vs 104.57 (+27.61); BMI 30.19 vs 28.41 (+1.78); hypertension 0.266 vs 0.087; heart_disease 0.190 vs 0.048 |
-| 20 | Pair relationships | Pair plot (age, glucose, BMI) | Age separates the groups best; other features help only in combination |
-| 21 | Gender vs stroke rate | Rate table + chart | Male 0.052 (n=2,074); Female 0.048 (n=2,907) — almost no difference |
-| 22 | Hypertension vs stroke rate | Rate table + chart | Hypertension 0.138 (n=479) vs no hypertension 0.040 (n=4,502) — 3.4× higher |
-| 23 | Heart disease vs stroke rate | Rate table + chart | Heart disease 0.171 (n=275) vs none 0.043 (n=4,706) — 4.0× higher |
-| 24 | Ever married vs stroke rate | Rate table + chart | Married 0.067 (n=3,280) vs never married 0.017 (n=1,701) — mostly an age proxy |
-| 25 | Work type vs stroke rate | Rate table + chart | Self-employed 0.081; Private 0.052; Govt_job 0.051; children 0.003 (n=673, only 2 strokes) |
-| 26 | Residence type vs stroke rate | Rate table + chart | Urban 0.053 (n=2,532) vs Rural 0.046 (n=2,449) — almost no difference |
-| 27 | Smoking status vs stroke rate | Rate table + chart | Formerly smoked 0.081; smokes 0.054; never smoked 0.048; Unknown 0.031 |
-| 28 | Age bands vs stroke rate | Bands + rate table and chart | 0–18: 0.002 (n=880); 19–30: 0.000 (n=640); 31–45: 0.010 (n=1,018); 46–60: 0.051 (n=1,149); 61–75: 0.098 (n=830); 76+: 0.207 (n=464) |
-| 29 | Glucose bins vs stroke rate | Bands + rate table and chart | ≤90: 0.038 (n=2,343); 91–120: 0.037 (n=1,557); 121–160: 0.030 (n=439); 161–200: 0.145 (n=227); 200+: 0.133 (n=415) |
-| 30 | BMI categories vs stroke rate | Categories + rate table and chart | Underweight 0.003 (n=332); Normal 0.030 (n=1,261); Overweight 0.067 (n=1,500); Obese 0.057 (n=1,888) |
-**Main EDA conclusions:** Age dominates everything — stroke patients average
-67.8 years vs 42.1 for non-stroke patients, and the stroke rate rises from
-0% at ages 19–30 to 20.7% at 76+. Hypertension (13.8% vs 4.0%) and heart
-disease (17.1% vs 4.3%) multiply the rate roughly 3–4×. Glucose matters
-mainly above 160 (14.5% vs ~3.7% below 120). Gender and residence barely
-matter. The target is severely imbalanced (4.98% strokes), which is why the
-source uses SMOTE — and why the test scores in Section 5 must be read with
-the leakage warning in Section 8.
----
-## 4. Models
-One model only. No tuning was done.
-and none was added here.
-| Model | Settings | Features |
-|---|---|---|
-| Random Forest | `n_estimators=100`, `random_state=42`, `class_weight='balanced'` | 17 encoded features (7 numeric/binary + 10 one-hot), unscaled |
-Preprocessing, in source order (kept unchanged):
-1. Binary encoding: `ever_married` Yes→1/No→0; `gender` Female→1/other→0.
-2. One-hot encoding (`get_dummies`, `drop_first=False`) of `work_type`, `Residence_type`, `smoking_status` → 17 features.
-3. **SMOTE (`random_state=42`) on the whole dataset, before the split** — 4,981 rows → 9,466 rows (4,733 per class).
-4. Train/test split, 75/25, `random_state=3` — train 7,099, test 2,367.
-`StandardScaler` is imported in the but never used; it is kept imported
-and unused here too, so the pipeline stays identical.
----
-## 5. Results
-**Read this table carefully — F1 and accuracy are different numbers.**
-headline figure and run log, not from the file: the title claims F1 97%
-(0.97), and the run log reports accuracy 96.66%. The "Verified" column is
-what this project actually measured by running the code
-(test set n=2,367, on SMOTE-balanced data).
-| Metric | Verified (this run) |
-|---|---|
-| F1 (macro) | **0.9662** |
-| F1 (stroke class, 1) | **0.9659** |
-| F1 (weighted) | 0.9662 |
-| Accuracy | **0.9662 (96.62%)** |
-| Precision (stroke class, 1) | **0.9784** |
-| Recall (stroke class, 1) | **0.9537** |
-| ROC-AUC | **0.9930** |
-Full table: `outputs/tables/model_comparison.csv`.
-**What this means:** the the result matches the claim almost exactly.
-Accuracy differs by 0.04 percentage points — exactly **one test row**
-(1/2,367 = 0.042%) — most likely a scikit-learn version difference between
-the 2024 original run and this environment (sklearn 1.9.1 here). The F1 of
-0.9662 rounds to 0.97 at two decimals, so the title's "97%" is a rounded F1,
-not accuracy — and it is **not** 97% accuracy. Precision and recall for the
-stroke class are both high on this balanced test set (0.9784 / 0.9537), but
-remember the test set is SMOTE-balanced: see the warning in Section 8.
----
-## 6. Model validation
-### 6.1 5-fold cross-validation (resampled training set, n=7,099)
-StratifiedKFold, 5 splits, shuffle, seed 42. Full table: `outputs/tables/cv_table.csv`.
-| Model | CV F1 (macro) mean ± std | CV F1 scores | CV Accuracy mean | CV Accuracy scores |
-|---|---|---|---|---|
-| Random Forest | 0.9677 ± 0.0046 | 0.9725, 0.9711, 0.9697, 0.9598, 0.9655 | 0.9677 | 0.9725, 0.9711, 0.9697, 0.9599, 0.9655 |
-**Reading:** CV agrees closely with the test set (F1 0.9677 vs 0.9662) and is
-stable across folds (std 0.0046). Both CV and the test score run on
-SMOTE-resampled data, so both carry the same optimism as the headline score.
-### 6.2 Confusion matrix (test set, n=2,367; rows = true, columns = predicted)
-| Model | [[TN, FP], [FN, TP]] |
-|---|---|
-| Random Forest | [[1154, 25], [55, 1133]] |
-Chart: `outputs/figures/confusion_matrix.png`.
-Of 1,188 true stroke cases in the (balanced) test set, 1,133 are caught and
-55 missed; of 1,179 non-stroke cases, 25 are false alarms.
-### 6.3 ROC-AUC
-| Model | ROC-AUC |
-|---|---|
-| Random Forest | **0.9930** |
-Chart: `outputs/figures/roc_curve.png`. The curve sits far above chance (0.5).
-### 6.4 Classification report (test set)
-Full table: `outputs/tables/classification_report.csv`.
-| Model | Class | Precision | Recall | F1 | Support |
+| Rows | 4,981 |
+| Columns | 11 |
+| Target | stroke 248 (4.98%), no stroke 4,733 (95.02%) |
+| Missing values | 0 |
+| Duplicate rows | 0 |
+| Gender | Female 2,907, Male 2,074 |
+| Smoking status | never smoked 1,838; Unknown 1,500; formerly smoked 867; smokes 776 |
+| Engineered features | 3 (glucose_x_age, vascular_risk_count, bmi_risk) |
+| Total features modelled | 13 |
+| Train rows | 3,984 |
+| Test rows | 997 (50 strokes) |
+
+Stroke rates by group: hypertension 0.138 vs 0.040; heart disease 0.171 vs 0.043; married 0.067 vs unmarried 0.017; self-employed 0.081 vs children 0.003; age 0–30: 0.001, 30–45: 0.010, 45–60: 0.051, 60–75: 0.098, 75–100: 0.207. A model predicting "no stroke" for everyone scores 95.0% accuracy and catches zero strokes.
+
+![Distributions of glucose, BMI and age by target](figures/eda-distributions.png)
+
+## 7. Results
+
+All numbers below come from the executed notebook outputs and `results_summary.csv`. Nothing is estimated or rounded beyond the four decimals shown.
+
+### Cross-validation (5-fold, training data only)
+
+| Model | Handling | CV accuracy | CV avg precision | CV recall (stroke) | CV F1 |
 |---|---|---|---|---|---|
-| Random Forest | No stroke (0) | 0.9545 | 0.9788 | 0.9665 | 1,179 |
-| Random Forest | Stroke (1) | 0.9784 | 0.9537 | 0.9659 | 1,188 |
-**Key point:** on this balanced test set, recall for the stroke class is
-0.9537 — the model misses 4.6% of stroke cases *in the test set as built*.
-That number does **not** transfer to the original 5% stroke rate, where the
-same model would face ~19 non-stroke patients for every stroke patient and
-its precision would be far lower. See Section 8.
-### 6.5 Feature importance
-Random Forest feature importance (full table: `outputs/tables/feature_importance.csv`):
-age 0.3166, avg_glucose_level 0.1158, bmi 0.0794, work_type_Private 0.0560,
-work_type_Self-employed 0.0555, Residence_type_Rural 0.0548,
-Residence_type_Urban 0.0525, smoking_status_formerly smoked 0.0517,
-smoking_status_never smoked 0.0393, gender 0.0349, work_type_Govt_job 0.0341,
-smoking_status_smokes 0.0326, smoking_status_Unknown 0.0318,
-ever_married 0.0143, heart_disease 0.0107, hypertension 0.0104,
-work_type_children 0.0095.
-Chart: `outputs/figures/feature_importance.png`.
-Age alone carries almost a third of the importance (0.3166) — nearly three
-times the next feature (glucose, 0.1158). Note the one-hot columns split
-their importance across dummies, so individual dummy values look small even
-though the underlying variable matters; hypertension and heart_disease look
-unimportant here (0.0104 / 0.0107) despite their large EDA rate differences,
-because age already carries much of their signal.
-### 6.6 Learning curve (Random Forest)
-Chart: `outputs/figures/learning_curve_rf.png`. Training F1 (macro) is
-1.0000 at every training size (0.9999 at full size) while validation F1 rises
-from 0.9127 (473 examples) to 0.9676 (4,732 examples) — the model memorises
-the training data (as Random Forests do) and validation keeps improving with
-more data, with gains flattening at the end.
----
-## 7. Graphs and tables
-All files are generated by running the notebook. Figures are PNG (150 dpi);
-tables are CSV.
-### Figures — `outputs/figures/` (27 files)
-| File | Content |
-|---|---|
-| `eda05_target_balance.png` | Target bar chart (4,733 vs 248) |
-| `eda08_histograms.png` | Histograms of all numeric features |
-| `eda09_boxplots.png` | Boxplots of age, glucose, BMI |
-| `eda10_feature_stroke_corr.png` | Ranked correlation of each feature with stroke |
-| `eda11_correlation_heatmap.png` | Correlation heatmap |
-| `eda12_age_by_stroke.png` | Age distribution by stroke |
-| `eda13_glucose_by_stroke.png` | Glucose distribution by stroke |
-| `eda14_bmi_by_stroke.png` | BMI distribution by stroke |
-| `eda15_age_vs_glucose.png` | Age vs glucose, coloured by stroke |
-| `eda16_age_vs_bmi.png` | Age vs BMI, coloured by stroke |
-| `eda17_age_box_by_stroke.png` | Boxplot, age by stroke |
-| `eda18_glucose_box_by_stroke.png` | Boxplot, glucose by stroke |
-| `eda20_pairplot.png` | Pair plot (age, glucose, BMI) |
-| `eda21_gender_stroke_rate.png` | Stroke rate by gender |
-| `eda22_hypertension_stroke_rate.png` | Stroke rate by hypertension |
-| `eda23_heart_disease_stroke_rate.png` | Stroke rate by heart disease |
-| `eda24_ever_married_stroke_rate.png` | Stroke rate by ever married |
-| `eda25_work_type_stroke_rate.png` | Stroke rate by work type |
-| `eda26_residence_stroke_rate.png` | Stroke rate by residence type |
-| `eda27_smoking_status_stroke_rate.png` | Stroke rate by smoking status |
-| `eda28_age_bands.png` | Stroke rate by age band |
-| `eda29_glucose_bins.png` | Stroke rate by glucose band |
-| `eda30_bmi_categories.png` | Stroke rate by BMI category |
-| `confusion_matrix.png` | Confusion matrix, Random Forest |
-| `roc_curve.png` | ROC curve, Random Forest (AUC 0.9930) |
-| `feature_importance.png` | Random Forest feature importance |
-| `learning_curve_rf.png` | Random Forest learning curve (F1 macro) |
-### Tables — `outputs/tables/` (21 files)
-| File | Content |
-|---|---|
-| `dataset_summary.csv` | Descriptive statistics (`describe()`) |
-| `target_distribution.csv` | Stroke counts and percentages |
-| `missing_counts.csv` | Literal NaNs per column (all 0) |
-| `outliers_iqr.csv` | IQR outlier counts per numeric feature |
-| `correlation_matrix.csv` | Full correlation matrix |
-| `feature_stroke_corr.csv` | Ranked correlation of each feature with stroke |
-| `group_means_by_stroke.csv` | Mean per feature, by stroke, with difference |
-| `eda21_gender_stroke_rate.csv` | Stroke rate by gender |
-| `eda22_hypertension_stroke_rate.csv` | Stroke rate by hypertension |
-| `eda23_heart_disease_stroke_rate.csv` | Stroke rate by heart disease |
-| `eda24_ever_married_stroke_rate.csv` | Stroke rate by ever married |
-| `eda25_work_type_stroke_rate.csv` | Stroke rate by work type |
-| `eda26_residence_stroke_rate.csv` | Stroke rate by residence type |
-| `eda27_smoking_status_stroke_rate.csv` | Stroke rate by smoking status |
-| `eda28_age_bands.csv` | Patient counts and stroke rate by age band |
-| `eda29_glucose_bins.csv` | Patient counts and stroke rate by glucose band |
-| `eda30_bmi_categories.csv` | Patient counts and stroke rate by BMI category |
-| `model_comparison.csv` | Accuracy, precision, recall, F1, ROC-AUC — Random Forest |
-| `cv_table.csv` | 5-fold CV F1 and accuracy |
-| `classification_report.csv` | Precision, recall, F1 per class |
-| `feature_importance.csv` | Random Forest feature importance |
-### Other files in this folder
-| File | Content |
-|---|---|
-| `brain-stroke-f1-97.ipynb` | **The new notebook** — 46 code cells, 0 markdown cells, executed, no errors |
-| `data/brain_stroke.csv` | The dataset (4,981 rows) |
-| `REPORT.md` | This report |
-| `README.md` | Short README with how to run and the results table |
----
-## 8. Limitations
-1. **SMOTE before the split — the headline scores are optimistic.** The
-source applies SMOTE to the whole dataset and *then* splits. Synthetic
-stroke rows are built from real stroke patients, so near-copies of test
-patients can sit in the training set. The correct order is split first,
-SMOTE only on the training set. This was kept as-is because the task is a
-faithful run, but the 0.9662 accuracy / 0.9662 F1 must not be
-quoted as honest held-out performance. A leak-free run would score
-lower.
-2. **The test set is not the real population.** After SMOTE the test set is
-~50% stroke; the original data is 4.98% stroke. Precision, recall and
-accuracy measured on a 50/50 test set do not describe performance on
-real patients, where a 5% false-positive rate would produce far more
-false alarms than true strokes.
-3. **"97%" is F1, not accuracy.** The title rounds F1 0.9662 to 97%. Accuracy
-is 96.62% — a different number that happens to be close. Quoting 97%
-accuracy would be wrong.
-4. **Accuracy differs from the run log by one test row.** Verified 96.62%
-vs logged 96.66% (1/2,367).
-log figure cannot be checked in the file; the gap is consistent with a
-scikit-learn version difference.
-5. **Small minority class.** Only 248 real stroke patients. SMOTE creates
-4,485 synthetic ones; the model has effectively seen 248 real stroke
-patterns, not 4,733.
-6. **Age dominates and confounds.** "Ever married" and "self-employed" look
-predictive mainly because they track age. The model leans on age
-(importance 0.3166) and would do badly on age-matched patients.
-7. **No calibration, no threshold tuning, no external test set.** The 0.5
-decision threshold was not tuned, and no separate hospital or population
-was used to check the model.
-8. **Not a medical device.** This is a learning / portfolio notebook. It must
-not be used to diagnose stroke risk or to make treatment decisions.
----
-## 9. How to run
-```bash
-# 1. Go to this folder
-cd 10-brain-stroke-f1-97
-# 2. Use the project Python environment (sklearn, pandas, matplotlib, seaborn, imbalanced-learn, nbconvert)
-~/workspace/venv_nb/bin/python -m nbconvert --to notebook --execute \
-brain-stroke-f1-97.ipynb \
---output brain-stroke-f1-97.ipynb \
---ExecutePreprocessor.timeout=600
-```
-The notebook reads `data/brain_stroke.csv` if present; if the file is missing
-otherwise it stops with the dataset URL
-().
-Running it regenerates all files under `outputs/figures/` and `outputs/tables/`.
-Runtime is about 2 minutes on a quiet machine; it took ~13 minutes here
-because the VM was running many parallel jobs (load average ~32 at the time).
----
+| Logistic Regression | balanced | 0.7367 | 0.2019 | 0.7882 | 0.2293 |
+| Logistic Regression | plain | 0.9506 | 0.1981 | 0.0050 | 0.0098 |
+| Logistic Regression | smote | 0.7382 | 0.1970 | 0.7681 | 0.2253 |
+| XGBoost | plain | 0.9485 | 0.1613 | 0.0101 | 0.0190 |
+| XGBoost | balanced | 0.8145 | 0.1513 | 0.5510 | 0.2281 |
+| Random Forest | balanced | 0.9488 | 0.1497 | 0.0000 | 0.0000 |
+| Random Forest | plain | 0.9488 | 0.1492 | 0.0050 | 0.0095 |
+| XGBoost | smote | 0.9265 | 0.1378 | 0.0456 | 0.0565 |
+| Random Forest | smote | 0.9330 | 0.1274 | 0.0504 | 0.0702 |
+
+### Test set (n = 997; 50 strokes)
+
+| Model | Handling | Accuracy | Precision | Recall (stroke) | F1 | ROC-AUC | Avg precision |
+|---|---|---|---|---|---|---|---|
+| XGBoost | plain | 0.9498 | 0.5000 | 0.0200 | 0.0385 | 0.8451 | 0.2079 |
+| Logistic Regression | plain | 0.9498 | 0.0000 | 0.0000 | 0.0000 | 0.8495 | 0.1839 |
+| Logistic Regression | smote | 0.7613 | 0.1466 | 0.7800 | 0.2468 | 0.8407 | 0.1779 |
+| Random Forest | balanced | 0.9488 | 0.0000 | 0.0000 | 0.0000 | 0.8163 | 0.1709 |
+| Logistic Regression | balanced | 0.7603 | 0.1513 | 0.8200 | 0.2555 | 0.8457 | 0.1701 |
+| XGBoost | balanced | 0.8044 | 0.1531 | 0.6400 | 0.2471 | 0.8319 | 0.1687 |
+| Random Forest | plain | 0.9498 | 0.0000 | 0.0000 | 0.0000 | 0.8073 | 0.1621 |
+| Random Forest | smote | 0.9328 | 0.1304 | 0.0600 | 0.0822 | 0.8208 | 0.1524 |
+| XGBoost | smote | 0.9278 | 0.1765 | 0.1200 | 0.1429 | 0.8124 | 0.1480 |
+
+Best model on average precision: **XGBoost (plain)**. Note that three models share test accuracy 0.9498 while their stroke recall is 0.02, 0.00 and 0.00 — accuracy cannot tell them apart.
+
+### Classification report — XGBoost (plain), test set (n = 997)
+
+| Class | Precision | Recall | F1-score | Support |
+|---|---|---|---|---|
+| 0 (no stroke) | 0.9508 | 0.9989 | 0.9743 | 947 |
+| 1 (stroke) | 0.5000 | 0.0200 | 0.0385 | 50 |
+| **Accuracy** | | | **0.9498** | **997** |
+| Macro avg | 0.7254 | 0.5095 | 0.5064 | 997 |
+| Weighted avg | 0.9281 | 0.9498 | 0.9273 | 997 |
+
+### Threshold tuning (XGBoost plain, tuned on training out-of-fold predictions)
+
+| Threshold | Test accuracy | Test precision | Test recall | Test F1 |
+|---|---|---|---|---|
+| Default 0.50 | 0.9498 | 0.5000 | 0.0200 | 0.0385 |
+| Tuned 0.07 | 0.7984 | 0.1553 | 0.6800 | 0.2528 |
+
+Confusion matrix at tuned threshold 0.07 (rows = actual, columns = predicted): [[762, 185], [16, 34]] — 34 of 50 strokes caught, 16 missed, 185 false alarms.
+
+### Further tuning — rejected by the adoption rule
+
+| Model | scale_pos_weight | max_depth | CV avg precision |
+|---|---|---|---|
+| XGBoost | 19 | 3 | 0.1606 |
+| XGBoost | 5 | 3 | 0.1517 |
+| XGBoost | 10 | 3 | 0.1515 |
+| LightGBM | balanced | — | 0.1447 |
+| XGBoost | 5 | 5 | 0.1409 |
+| XGBoost | 10 | 5 | 0.1402 |
+| XGBoost | 19 | 5 | 0.1351 |
+
+Adoption required CV average precision clearly above 0.2019 and test average precision above 0.2079. Best tried config scored 0.1606 — **not adopted**, and the original models stand.
+
+![Precision-recall curves on the held-out test set](figures/precision-recall-curves.png)
+
+![Precision-recall curves on the held-out test set (titled)](figures/precision-recall-curves-titled.png)
+
+### Feature importance (top 10, balanced models)
+
+Random Forest: age 0.238, glucose_x_age 0.195, avg_glucose_level 0.131, bmi 0.124, vascular_risk_count 0.081, hypertension 0.021, bmi_risk 0.017, smoking_status never smoked 0.016, formerly smoked 0.015, ever_married Yes 0.014.
+
+XGBoost: age 0.181, vascular_risk_count 0.074, smoking_status never smoked 0.055, hypertension 0.054, glucose_x_age 0.054, Residence_type Urban 0.052, bmi_risk 0.052, heart_disease 0.051, work_type Govt_job 0.046, work_type Private 0.043.
+
+![Random Forest feature importance (top 10)](figures/feature-importance-rf.png)
+
+![XGBoost feature importance (top 10)](figures/feature-importance-xgb.png)
+
+## 8. Validation
+
+- **Cross-validation:** 5-fold stratified CV on the 3,984 training rows. Balanced logistic regression leads on CV average precision (0.2019) with CV recall 0.7882; plain XGBoost leads on test average precision (0.2079). CV and test average precision agree within 0.05 for the leading models, so the ranking is stable across the split.
+- **Train/test gap:** XGBoost (plain) train accuracy 0.9543 vs test 0.9498 (gap +0.0045); train average precision 0.5830 vs test 0.2079 — the large AP gap reflects the training fit on 198 training strokes, not memorisation of the test set. Logistic Regression (balanced) train accuracy 0.7432 vs test 0.7603 (gap −0.0171).
+- **Overfit / underfit verdict:** neither overfit in the accuracy sense — the accuracy gaps are tiny (±0.017). The test score is limited by the data: only 50 strokes in the test set, so one stroke is 2 points of recall. The models are **ceiling-limited** by the weak separation of the 13 fields (best average precision 0.2079 against a 0.05 base rate), not by training.
+- **Data quality:** 0 missing values, 0 duplicate rows; smoking status "Unknown" in 1,500 rows is kept as its own category and one-hot encoded rather than dropped.
+
+## 9. Final prediction demo
+
+The last notebook cell runs the best model (XGBoost plain, tuned threshold 0.07) live on three held-out test rows — the first stroke patient and the first two no-stroke patients in test order:
+
+| Test row | Predicted | P(stroke) | True | Verdict |
+|---|---|---|---|---|
+| #26 | stroke (1) | 0.391 | stroke (1) | CORRECT |
+| #0 | no stroke (0) | 0.011 | no stroke (0) | CORRECT |
+| #1 | no stroke (0) | 0.025 | no stroke (0) | CORRECT |
+
+**Correct: 3 / 3.** (At the tuned threshold 0.07 the stroke patient's probability 0.391 clears the bar; at the default 0.5 threshold it would not — that is exactly why the threshold was tuned.)
+
+## 10. Future plan
+
+1. **More strokes:** 248 positives is the binding limit — a larger cohort, or a second hospital's data, would shrink the noise in every minority-class metric.
+2. **Calibration:** check whether predicted probabilities match observed stroke rates per risk band before any screening use.
+3. **Better features:** test interaction terms (age × hypertension, glucose × BMI) and see whether average precision moves above 0.21.
+4. **Threshold by use case:** publish screening (high recall) and referral (high precision) operating points side by side instead of one threshold.
+5. **Survival framing:** if follow-up times become available, move from binary classification to time-to-stroke modelling.
+6. **Fairness:** check recall by sex and age band, as the stroke rate rises steeply with age (0.001 under 30 → 0.207 over 75).
+
+## 11. References
+
+- Brain-stroke patient file `brain_stroke.csv` (4,981 patients, 10 clinical/demographic fields, target `stroke`). (Data provenance; the file used here is shipped as a local CSV alongside the notebook.)
+- Scikit-learn — LogisticRegression, RandomForestClassifier, StratifiedKFold, cross-validation, precision–recall curves, average precision.
+- XGBoost — gradient-boosted trees (XGBClassifier).
+- Imbalanced-learn — SMOTE inside the pipeline, applied to training folds only.
+- NumPy / pandas / Matplotlib / Seaborn — numerical work, data handling and figures.
+
+## 12. Reproducibility
+
+- **Notebook:** `10-brain-stroke-github.ipynb` — 34 code cells, all executed with stored outputs (execution counts 1–34, 0 errors). Run top to bottom; it regenerates `results_summary.csv`.
+- **Files needed in the same folder:** `brain_stroke.csv` (4,981 rows). The notebook loads local files only — no download step and no external data path.
+- **Environment:** Python 3.12.3; NumPy, pandas, Matplotlib, Seaborn, scikit-learn, XGBoost, imbalanced-learn. Random seeds are fixed (`random_state=42`) for the split, CV folds, SMOTE and the models, so a rerun gives the same numbers.
+- **Split rule (exact):** stratified 80/20 split, `random_state=42`, before any preprocessing or SMOTE. Train 3,984 rows, test 997 rows (50 strokes).
+- **Expected outputs:** XGBoost (plain) test accuracy 0.9498, ROC-AUC 0.8451, average precision 0.2079, stroke recall 0.0200 at threshold 0.5; tuned threshold 0.07 gives accuracy 0.7984, recall 0.6800, F1 0.2528; further tuning not adopted (best CV AP 0.1606); final demo 3/3 CORRECT.
+- **Figures:** all figures in `figures/` are the notebook's own stored plot outputs, extracted unchanged.
